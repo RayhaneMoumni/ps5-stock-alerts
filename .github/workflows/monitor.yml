@@ -1,0 +1,59 @@
+name: Surveillance PS5
+
+on:
+  schedule:
+    # Toutes les 5 minutes. GitHub peut retarder le déclenchement de quelques minutes.
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+# Une passe à la fois. La suivante attend ; une passe en cours n'est jamais annulée.
+concurrency:
+  group: ps5-stock-monitor
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  # Nécessaire pour enregistrer le cache pip et le cache Playwright.
+  actions: write
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Restaurer l'état
+        run: bash scripts/restore_state.sh
+
+      - name: Installer Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Cache Playwright
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-chromium-${{ hashFiles('requirements.txt') }}
+
+      - name: Installer les dépendances
+        run: pip install -r requirements.txt
+
+      - name: Installer Chromium
+        run: python -m playwright install --with-deps chromium
+
+      - name: Une passe de surveillance
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          PYTHONUNBUFFERED: "1"
+        run: python monitor.py --once
+
+      - name: Publier l'état
+        if: always()
+        run: bash scripts/save_state.sh
