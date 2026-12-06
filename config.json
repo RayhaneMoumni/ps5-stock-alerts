@@ -1,0 +1,16 @@
+{
+  "chat_id": 919007385,
+  "interval_min_s": 180,
+  "interval_max_s": 300,
+  "price_caps": {
+    "standard": 750,
+    "digital": 700,
+    "bundle": 900
+  },
+  "confirm_delay_s": 15,
+  "realert_cooldown_s": 1800,
+  "request_timeout_s": 20,
+  "playwright_timeout_s": 35,
+  "playwright_site_budget_s": 50,
+  "cycle_timeout_s": 600
+}
