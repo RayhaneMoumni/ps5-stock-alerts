@@ -35,6 +35,61 @@ TARGETS = [
     T("Amazon.fr", "digital",  "amazon", "https://www.amazon.fr/dp/B0FX33LHHD", True, "contenu Fortnite Flowering Chaos", "Pack Digital + Fortnite Flowering Chaos"),
     T("Amazon.fr", "standard", "amazon", "https://www.amazon.fr/dp/B0DK9RQ6RK", True, "contenu Fortnite Cobalt Star, 2e manette DualSense", "Pack Standard Fortnite Cobalt Star + 2 manettes"),
 
+
+    # --- Amazon EUR (livraison possible vers la France ; pas amazon.co.uk / GBP / douane) ---
+    T("Amazon Allemagne", "standard", "amazon", "https://www.amazon.de/dp/B0FP2S1MNB"),
+    T("Amazon Allemagne", "digital",  "amazon", "https://www.amazon.de/dp/B0FN7ZG39D"),
+    T("Amazon Allemagne", "standard", "amazon", "https://www.amazon.de/dp/B0DXL6Z2X1", True, "jeu Astro Bot", "Pack Standard + Astro Bot"),
+    T("Amazon Allemagne", "digital",  "amazon", "https://www.amazon.de/dp/B0DXL5TWWR", True, "jeu Astro Bot", "Pack Digital + Astro Bot"),
+    T("Amazon Allemagne", "standard", "amazon", "https://www.amazon.de/dp/B0FS1ZYDRW", True, "jeu EA Sports FC 26", "Pack Standard + EA Sports FC 26"),
+    T("Amazon Allemagne", "digital",  "amazon", "https://www.amazon.de/dp/B0FS1ZJYXL", True, "jeu EA Sports FC 26", "Pack Digital + EA Sports FC 26"),
+    T("Amazon Allemagne", "standard", "amazon", "https://www.amazon.de/dp/B0FX2VBNMF", True, "contenu Fortnite Flowering Chaos", "Pack Standard + Fortnite Flowering Chaos"),
+    T("Amazon Allemagne", "digital",  "amazon", "https://www.amazon.de/dp/B0FX33LHHD", True, "contenu Fortnite Flowering Chaos", "Pack Digital + Fortnite Flowering Chaos"),
+    T("Amazon Allemagne", "standard", "amazon", "https://www.amazon.de/dp/B0DK9RQ6RK", True, "contenu Fortnite Cobalt Star, 2e manette DualSense", "Pack Standard Fortnite Cobalt Star + 2 manettes"),
+    T("Amazon Allemagne", "standard", "amazon", "https://www.amazon.de/dp/B0FX5ZLTB3", True, "2e manette DualSense", "Pack Standard + 2e manette DualSense"),
+
+    T("Amazon Italie", "standard", "amazon", "https://www.amazon.it/dp/B0FP2S1MNB"),
+    T("Amazon Italie", "digital",  "amazon", "https://www.amazon.it/dp/B0FN7ZG39D"),
+    T("Amazon Italie", "standard", "amazon", "https://www.amazon.it/dp/B0DXL6Z2X1", True, "jeu Astro Bot", "Pack Standard + Astro Bot"),
+    T("Amazon Italie", "digital",  "amazon", "https://www.amazon.it/dp/B0DXL5TWWR", True, "jeu Astro Bot", "Pack Digital + Astro Bot"),
+    T("Amazon Italie", "standard", "amazon", "https://www.amazon.it/dp/B0FS1ZYDRW", True, "jeu EA Sports FC 26", "Pack Standard + EA Sports FC 26"),
+    T("Amazon Italie", "digital",  "amazon", "https://www.amazon.it/dp/B0FS1ZJYXL", True, "jeu EA Sports FC 26", "Pack Digital + EA Sports FC 26"),
+    T("Amazon Italie", "standard", "amazon", "https://www.amazon.it/dp/B0FX2VBNMF", True, "contenu Fortnite Flowering Chaos", "Pack Standard + Fortnite Flowering Chaos"),
+    T("Amazon Italie", "digital",  "amazon", "https://www.amazon.it/dp/B0FX33LHHD", True, "contenu Fortnite Flowering Chaos", "Pack Digital + Fortnite Flowering Chaos"),
+    T("Amazon Italie", "standard", "amazon", "https://www.amazon.it/dp/B0DK9RQ6RK", True, "contenu Fortnite Cobalt Star, 2e manette DualSense", "Pack Standard Fortnite Cobalt Star + 2 manettes"),
+    T("Amazon Italie", "standard", "amazon", "https://www.amazon.it/dp/B0FX5ZLTB3", True, "2e manette DualSense", "Pack Standard + 2e manette DualSense"),
+
+    T("Amazon Espagne", "standard", "amazon", "https://www.amazon.es/dp/B0FP2S1MNB"),
+    T("Amazon Espagne", "digital",  "amazon", "https://www.amazon.es/dp/B0FN7ZG39D"),
+    T("Amazon Espagne", "standard", "amazon", "https://www.amazon.es/dp/B0DXL6Z2X1", True, "jeu Astro Bot", "Pack Standard + Astro Bot"),
+    T("Amazon Espagne", "digital",  "amazon", "https://www.amazon.es/dp/B0DXL5TWWR", True, "jeu Astro Bot", "Pack Digital + Astro Bot"),
+    T("Amazon Espagne", "standard", "amazon", "https://www.amazon.es/dp/B0FS1ZYDRW", True, "jeu EA Sports FC 26", "Pack Standard + EA Sports FC 26"),
+    T("Amazon Espagne", "digital",  "amazon", "https://www.amazon.es/dp/B0FS1ZJYXL", True, "jeu EA Sports FC 26", "Pack Digital + EA Sports FC 26"),
+    T("Amazon Espagne", "standard", "amazon", "https://www.amazon.es/dp/B0FX2VBNMF", True, "contenu Fortnite Flowering Chaos", "Pack Standard + Fortnite Flowering Chaos"),
+    T("Amazon Espagne", "digital",  "amazon", "https://www.amazon.es/dp/B0FX33LHHD", True, "contenu Fortnite Flowering Chaos", "Pack Digital + Fortnite Flowering Chaos"),
+    T("Amazon Espagne", "standard", "amazon", "https://www.amazon.es/dp/B0DK9RQ6RK", True, "contenu Fortnite Cobalt Star, 2e manette DualSense", "Pack Standard Fortnite Cobalt Star + 2 manettes"),
+    T("Amazon Espagne", "standard", "amazon", "https://www.amazon.es/dp/B0FX5ZLTB3", True, "2e manette DualSense", "Pack Standard + 2e manette DualSense"),
+
+    T("Amazon Pays-Bas", "standard", "amazon", "https://www.amazon.nl/dp/B0FP2S1MNB"),
+    T("Amazon Pays-Bas", "digital",  "amazon", "https://www.amazon.nl/dp/B0FN7ZG39D"),
+    T("Amazon Pays-Bas", "standard", "amazon", "https://www.amazon.nl/dp/B0DXL6Z2X1", True, "jeu Astro Bot", "Pack Standard + Astro Bot"),
+    T("Amazon Pays-Bas", "digital",  "amazon", "https://www.amazon.nl/dp/B0DXL5TWWR", True, "jeu Astro Bot", "Pack Digital + Astro Bot"),
+    T("Amazon Pays-Bas", "standard", "amazon", "https://www.amazon.nl/dp/B0FS1ZYDRW", True, "jeu EA Sports FC 26", "Pack Standard + EA Sports FC 26"),
+    T("Amazon Pays-Bas", "digital",  "amazon", "https://www.amazon.nl/dp/B0FS1ZJYXL", True, "jeu EA Sports FC 26", "Pack Digital + EA Sports FC 26"),
+    T("Amazon Pays-Bas", "standard", "amazon", "https://www.amazon.nl/dp/B0FX2VBNMF", True, "contenu Fortnite Flowering Chaos", "Pack Standard + Fortnite Flowering Chaos"),
+    T("Amazon Pays-Bas", "digital",  "amazon", "https://www.amazon.nl/dp/B0FX33LHHD", True, "contenu Fortnite Flowering Chaos", "Pack Digital + Fortnite Flowering Chaos"),
+    T("Amazon Pays-Bas", "standard", "amazon", "https://www.amazon.nl/dp/B0DK9RQ6RK", True, "contenu Fortnite Cobalt Star, 2e manette DualSense", "Pack Standard Fortnite Cobalt Star + 2 manettes"),
+    T("Amazon Pays-Bas", "standard", "amazon", "https://www.amazon.nl/dp/B0FX5ZLTB3", True, "2e manette DualSense", "Pack Standard + 2e manette DualSense"),
+
+    T("Amazon Belgique", "standard", "amazon", "https://www.amazon.com.be/dp/B0FP2S1MNB"),
+    T("Amazon Belgique", "digital",  "amazon", "https://www.amazon.com.be/dp/B0FN7ZG39D"),
+    T("Amazon Belgique", "standard", "amazon", "https://www.amazon.com.be/dp/B0DXL6Z2X1", True, "jeu Astro Bot", "Pack Standard + Astro Bot"),
+    T("Amazon Belgique", "digital",  "amazon", "https://www.amazon.com.be/dp/B0DXL5TWWR", True, "jeu Astro Bot", "Pack Digital + Astro Bot"),
+    T("Amazon Belgique", "standard", "amazon", "https://www.amazon.com.be/dp/B0FX2VBNMF", True, "contenu Fortnite Flowering Chaos", "Pack Standard + Fortnite Flowering Chaos"),
+    T("Amazon Belgique", "digital",  "amazon", "https://www.amazon.com.be/dp/B0FX33LHHD", True, "contenu Fortnite Flowering Chaos", "Pack Digital + Fortnite Flowering Chaos"),
+    T("Amazon Belgique", "standard", "amazon", "https://www.amazon.com.be/dp/B0DK9RQ6RK", True, "contenu Fortnite Cobalt Star, 2e manette DualSense", "Pack Standard Fortnite Cobalt Star + 2 manettes"),
+    T("Amazon Belgique", "standard", "amazon", "https://www.amazon.com.be/dp/B0FX5ZLTB3", True, "2e manette DualSense", "Pack Standard + 2e manette DualSense"),
+
     # --- Packs PlayStation Direct ---
     T("PlayStation Direct", "standard", "playstation", "https://www.playstation.com/fr-fr/ps5/1-tb-disc/product/ea-sports-fc-26-bundle/", True, "jeu EA Sports FC 26", "Pack Standard + EA Sports FC 26"),
     T("PlayStation Direct", "standard", "playstation", "https://www.playstation.com/fr-fr/ps5/1-tb-disc/product/fortnite-flowering-chaos-bundle/", True, "contenu Fortnite Flowering Chaos", "Pack Standard + Fortnite Flowering Chaos"),
@@ -112,6 +167,11 @@ TARGETS = [
     dict(site="Electro Dépôt", model="*", kind="electrodepot_list", url="https://www.electrodepot.fr/catalogsearch/result/?q=console+playstation+5+slim"),
     dict(site="Joybuy", model="*", kind="joybuy_list", url="https://www.joybuy.fr/s?k=playstation+5+slim"),
     dict(site="Joybuy", model="*", kind="joybuy_list", url="https://www.joybuy.fr/s?k=playstation+5+digitale"),
+    dict(site="Amazon Allemagne", model="*", kind="amazon_list", url="https://www.amazon.de/s?k=playstation+5+slim+konsole"),
+    dict(site="Amazon Italie", model="*", kind="amazon_list", url="https://www.amazon.it/s?k=playstation+5+slim+console"),
+    dict(site="Amazon Espagne", model="*", kind="amazon_list", url="https://www.amazon.es/s?k=playstation+5+slim+consola"),
+    dict(site="Amazon Pays-Bas", model="*", kind="amazon_list", url="https://www.amazon.nl/s?k=playstation+5+slim+console"),
+    dict(site="Amazon Belgique", model="*", kind="amazon_list", url="https://www.amazon.com.be/s?k=playstation+5+slim+console"),
 ]
 
 UNSUPPORTED = {
@@ -128,6 +188,7 @@ UNSUPPORTED = {
 }
 
 # Recherche Amazon.fr des packs : les pages /s renvoient un défi 202, donc pas de scan de liste.
+# Les boutiques DE/IT/ES/NL/BE ont un scan de liste (amazon_list). amazon.co.uk est volontairement exclu (GBP / douane).
 UNSUPPORTED_LISTING = {
     "Amazon.fr": "la recherche /s est bloquée (HTTP 202) ; seules les fiches packs déjà repérées sont suivies",
 }
