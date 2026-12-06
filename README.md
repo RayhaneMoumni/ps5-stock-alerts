@@ -21,7 +21,7 @@ Le `chat_id` est dans `config.json`.
 Règles :
 
 - Au **premier** passage, sans état précédent, le stock déjà en rayon est enregistré sans alerte (y compris les offres au-dessus des plafonds ou les annonces de revendeurs trop chères). Un seul message est envoyé : `✅ Surveillance PS5 active sur GitHub (toutes les ~5 min).`
-- Ensuite, une alerte part quand une offre passe de hors stock à en stock, après une **relecture de confirmation**. La confirmation est la passe suivante, au moins 15 secondes plus tard (en pratique quelques minutes, le temps du cron).
+- Ensuite, une alerte part quand une offre passe de hors stock à en stock, après une **relecture de confirmation**. La confirmation est la passe suivante, au moins 15 secondes plus tard (en pratique quelques minutes, le temps du cron). Le message indique le modèle, le site, le prix et le lien. Pour une offre Amazon officielle dont la destination France n’est pas confirmée (souvent les Pays-Bas ou la Belgique), une note précise : « Vérifiez la livraison en France ».
 - La même offre ne déclenche pas une nouvelle alerte dans les 30 minutes.
 - « Plus disponible » est envoyé seulement si une alerte de stock avait été envoyée, et après **deux lectures hors stock d’affilée**.
 - Après **40 échecs de lecture d’affilée** sur une fiche, un seul avertissement est envoyé. Les autres sites continuent.
@@ -66,11 +66,13 @@ Sans `TELEGRAM_BOT_TOKEN`, la passe lit quand même les sites. Le journal indiqu
 
 ## Sites
 
-Fiches suivies : Amazon.fr, PlayStation Direct, Carrefour, Boulanger, Fnac, Darty, LDLC, Rue du Commerce, Cdiscount (via navigateur), Joybuy. Les listes (dont Electro Dépôt) servent à repérer une nouvelle fiche console ou un nouveau pack.
+Fiches suivies : Amazon.fr, Amazon Allemagne, Amazon Italie, Amazon Espagne, Amazon Pays-Bas, Amazon Belgique (offres en euros livrables en France ; pas amazon.co.uk), PlayStation Direct, Carrefour, Boulanger, Fnac, Darty, LDLC, Rue du Commerce, Cdiscount (via navigateur), Joybuy. Les listes (Boulanger, PlayStation Direct, Fnac, Darty, Carrefour, LDLC, Rue du Commerce, Cdiscount, Electro Dépôt, Joybuy, Amazon Allemagne/Italie/Espagne/Pays-Bas/Belgique) servent à repérer une nouvelle fiche console ou un nouveau pack. La recherche Amazon.fr est bloquée : seules les fiches déjà repérées y sont suivies.
+
+Les boutiques Amazon EUR sont lues en HTTP, avec un cookie qui demande une livraison en France. Une offre marketplace sans destination France confirmée ne compte pas comme disponible. Les deux packs EA Sports FC 26 sont absents du catalogue belge (`B0FS1ZYDRW` et `B0FS1ZJYXL` répondent en 404) : ils restent suivis sur les autres boutiques EUR.
 
 Les runners GitHub utilisent des adresses de centre de données. Certains sites les refusent. Ces sites restent dans la liste : une page illisible ne devient pas une fausse alerte de stock.
 
-Non surveillés, parce que la page est bloquée ou que le stock n’est pas fiable : Micromania, E.Leclerc, Cultura, Auchan, Rakuten.fr, Ubaldi, Intermarché, Smartoys, Gamecash, TopAchat. La recherche Amazon.fr est bloquée ; seules les fiches déjà connues y sont suivies.
+Non surveillés, parce que la page est bloquée ou que le stock n’est pas fiable : Micromania, E.Leclerc, Cultura, Auchan, Rakuten.fr, Ubaldi, Intermarché, Smartoys, Gamecash, TopAchat. amazon.co.uk est exclu (prix en livres, douane).
 
 ## Fichiers
 

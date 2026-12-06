@@ -72,11 +72,13 @@ def fetch(url, kind="default", timeout=None):
     last = None
     for imp in imps:
         try:
-            r = _call_timeout(
-                lambda imp=imp: requests.get(url, impersonate=imp, timeout=timeout, headers=HDRS, allow_redirects=True),
-                timeout + 5,
-                f"HTTP {imp}",
-            )
+            def _get(imp=imp):
+                kw = dict(impersonate=imp, timeout=timeout, headers=HDRS, allow_redirects=True)
+                if kind == "amazon" or "amazon." in (url or ""):
+                    # Demande une livraison en France (cookie glow sp-cdn), fiable sur DE/IT/ES.
+                    kw["cookies"] = {"i18n-prefs": "EUR", "sp-cdn": '"L5Z9:FR"'}
+                return requests.get(url, **kw)
+            r = _call_timeout(_get, timeout + 5, f"HTTP {imp}")
         except Exception as e:
             last = str(e) if isinstance(e, FetchError) else type(e).__name__
             continue
@@ -91,16 +93,24 @@ def fetch(url, kind="default", timeout=None):
     raise FetchError(last or "échec")
 
 def price_from(txt):
-    """'1 349,99 €' / '649.99' -> float"""
+    """'1 349,99 €' / '1.299,00 €' / '€1,094.99' / '649.99' -> float"""
     if txt is None:
         return None
     if isinstance(txt, (int, float)):
         return float(txt)
     t = re.sub(r"[\s\u00a0\u202f]", "", str(txt))
-    m = re.search(r"(\d+(?:[.,]\d+)?)", t)
+    t = t.replace("EUR", "").replace("€", "").replace("$", "")
+    m = re.search(r"(\d{1,3}(?:[.,]\d{3})+[.,]\d{2}|\d+[.,]\d{2}|\d+)", t)
     if not m:
         return None
-    return float(m.group(1).replace(",", "."))
+    raw = m.group(1)
+    if re.fullmatch(r"\d{1,3}(,\d{3})+(\.\d{2})", raw):
+        return float(raw.replace(",", ""))
+    if re.fullmatch(r"\d{1,3}(\.\d{3})+(,\d{2})", raw):
+        return float(raw.replace(".", "").replace(",", "."))
+    if "," in raw and "." not in raw:
+        return float(raw.replace(",", "."))
+    return float(raw)
 
 def ld_products(soup):
     out = []
@@ -121,34 +131,127 @@ def avail(a):
 #   dict(key=str, in_stock=bool, price=float|None, seller=str|None, note=str|None)
 # ou lève FetchError / ValueError si la page est inexploitable.
 
+_AMAZON_CAPTCHA = re.compile(
+    r"api-services-support@amazon|validateCaptcha|Saisissez les caractères|"
+    r"Geben Sie die Zeichen|Inserisci i caratteri|Escribe los caracteres|"
+    r"Typ de tekens|Enter the characters you see", re.I)
+
+_AMAZON_UNAVAIL = re.compile(
+    r"actuellement indisponible|derzeit nicht verf(?:ü|u)gbar|aktuell nicht verf(?:ü|u)gbar|"
+    r"attualmente non disponibile|actualmente no disponible|"
+    r"momenteel niet (?:verkrijgbaar|beschikbaar)|currently unavailable|"
+    r"temporarily out of stock|vor(?:ü|u)bergehend nicht verf(?:ü|u)gbar", re.I)
+
+_AMAZON_NOT_SHIP_FR = re.compile(
+    r"ne peut pas (?:être |etre )?(?:expédié|expedie|livré|livre) en france|"
+    r"n'est pas (?:livrable|disponible) en france|"
+    r"kann nicht nach frankreich|"
+    r"nicht nach frankreich (?:versendet|geliefert)|"
+    r"nicht in das ausgew(?:ä|a)hlte land|"
+    r"non pu(?:ò|o) essere spedito|"
+    r"impossibile (?:spedire|consegnare) in francia|"
+    r"no se puede enviar a francia|"
+    r"no (?:está|esta) disponible para env[ií]o|"
+    r"kan niet worden (?:verzonden|geleverd) naar frankrijk|"
+    r"cannot be shipped to(?: your selected)?(?: location| france)?|"
+    r"can'?t be shipped to|"
+    r"does not ship to france|"
+    r"not (?:available|eligible) (?:for delivery|in your (?:country|region|selected location)(?: or region)?)",
+    re.I)
+
+_AMAZON_FR_LOC = re.compile(r"\b(france|frankreich|francia|frankrijk)\b", re.I)
+_AMAZON_SELLER = re.compile(
+    r"amazon(\s|\.|$)|amazon eu|amazon\.fr|amazon\.de|amazon\.it|"
+    r"amazon\.es|amazon\.nl|amazon\.com\.be", re.I)
+
+AMAZON_HOSTS = {
+    "www.amazon.de": ("Amazon Allemagne", "https://www.amazon.de"),
+    "www.amazon.it": ("Amazon Italie", "https://www.amazon.it"),
+    "www.amazon.es": ("Amazon Espagne", "https://www.amazon.es"),
+    "www.amazon.nl": ("Amazon Pays-Bas", "https://www.amazon.nl"),
+    "www.amazon.com.be": ("Amazon Belgique", "https://www.amazon.com.be"),
+    "www.amazon.fr": ("Amazon.fr", "https://www.amazon.fr"),
+}
+
+def _amazon_host(url):
+    m = re.search(r"https?://([^/]+)", url or "")
+    return (m.group(1).lower() if m else "")
+
+def _amazon_glow_text(s):
+    bits = []
+    for sel in ["#glow-ingress-block", "#nav-global-location-slot", "#glow-ingress-line1",
+                "#glow-ingress-line2", "#deliveryBlockMessage", "#ddmDeliveryMessage",
+                "#contextualIngressPt", "#unqualifiedBuyBox", "#qualifiedBuybox",
+                "#deliveryBlock_feature_div"]:
+        e = s.select_one(sel)
+        if e:
+            bits.append(e.get_text(" ", strip=True))
+    return re.sub(r"\s+", " ", " ".join(bits))
+
+def _amazon_official_seller(name):
+    return bool(name and _AMAZON_SELLER.search(name.strip()))
+
 def parse_amazon(r, cap):
+    """Fiche Amazon.fr / boutiques EUR. N'alerte que si l'offre semble livrable en France."""
     t = r.text
     s = BeautifulSoup(t, "html.parser")
-    if "api-services-support@amazon" in t or "Saisissez les caractères" in t or not s.select_one("#productTitle"):
+    if _AMAZON_CAPTCHA.search(t) or not s.select_one("#productTitle"):
         raise ValueError("page Amazon sans fiche produit (captcha/robot check ?)")
     cart = bool(s.select_one("#add-to-cart-button")) or bool(s.select_one("#buy-now-button"))
-    unavailable = bool(s.select_one("#outOfStock")) or "Actuellement indisponible" in (s.select_one("#availability").get_text() if s.select_one("#availability") else "")
+    avail_el = s.select_one("#availability") or s.select_one("#availabilityInsideBuyBox_feature_div")
+    avail_txt = avail_el.get_text(" ", strip=True) if avail_el else ""
+    unavailable = bool(s.select_one("#outOfStock")) or bool(_AMAZON_UNAVAIL.search(avail_txt))
     price = None
-    for sel in ["#corePrice_feature_div .a-offscreen", "#corePriceDisplay_desktop_feature_div .a-offscreen",
-                "#apex_desktop .a-offscreen", "#desktop_buybox .a-offscreen", "#buybox .a-offscreen"]:
-        e = s.select_one(sel)
-        if e and price_from(e.get_text()):
-            price = price_from(e.get_text()); break
+    # Uniquement le buy box réellement achetable, jamais les modules annexes (39 €, etc.).
+    buybox = s.select_one("#qualifiedBuybox") or s.select_one("#desktop_buybox") or s.select_one("#buybox")
+    if buybox and not (s.select_one("#unqualifiedBuyBox") or s.select_one("#unqualifiedBuyBox_feature_div")):
+        for sel in ["#corePrice_feature_div .a-offscreen", "#corePriceDisplay_desktop_feature_div .a-offscreen",
+                    "#apex_desktop .a-offscreen", ".a-price .a-offscreen"]:
+            e = buybox.select_one(sel)
+            if e and price_from(e.get_text()):
+                price = price_from(e.get_text())
+                break
     seller = None
-    mi = s.select_one("#merchantInfoFeature_feature_div")
     sp = s.select_one("#sellerProfileTriggerId")
     if sp and sp.get_text(strip=True):
         seller = sp.get_text(strip=True)[:60]
-    elif mi:
-        txt = re.sub(r"\s+", " ", mi.get_text(" ", strip=True))
-        seller = "Amazon" if re.search(r"Vendeur Amazon\s*$", txt) or txt.startswith("Amazon") else txt[-60:]
-    for sel in ["#sellerProfileTriggerId", "#merchant-info", "#tabular-buybox .tabular-buybox-text[tabular-attribute-name='Vendu par'] span",
-                "#tabular-buybox .tabular-buybox-text[tabular-attribute-name='Expédié par'] span"]:
+    if not seller:
+        mi = s.select_one("#merchantInfoFeature_feature_div") or s.select_one("#shipsFromSoldBy_feature_div")
+        if mi:
+            txt = re.sub(r"\s+", " ", mi.get_text(" ", strip=True))
+            seller = "Amazon" if _amazon_official_seller(txt) or re.search(r"(Vendeur|Verkauf durch|Sold by|Venduto da|Vendido por|Verkocht door)\s+Amazon", txt, re.I) else txt[-60:]
+    for sel in ["#sellerProfileTriggerId", "#merchant-info",
+                "#tabular-buybox .tabular-buybox-text[tabular-attribute-name] span"]:
         e = s.select_one(sel)
         if not seller and e and e.get_text(strip=True):
-            seller = re.sub(r"\s+", " ", e.get_text(" ", strip=True))[:60]; break
-    in_stock = cart and not unavailable
-    return [dict(key="default", in_stock=in_stock, price=price, seller=seller or ("Amazon ?" if in_stock else None))]
+            seller = re.sub(r"\s+", " ", e.get_text(" ", strip=True))[:60]
+            break
+    glow = _amazon_glow_text(s)
+    ships_blocked = bool(_AMAZON_NOT_SHIP_FR.search(t) or _AMAZON_NOT_SHIP_FR.search(glow))
+    loc_fr = bool(_AMAZON_FR_LOC.search(glow))
+    unqualified = bool(s.select_one("#unqualifiedBuyBox") or s.select_one("#unqualifiedBuyBox_feature_div"))
+    official = _amazon_official_seller(seller or "")
+    note = None
+    if ships_blocked:
+        in_stock = False
+    elif unavailable:
+        in_stock = False
+    elif cart and not unavailable:
+        if loc_fr:
+            in_stock = True
+        elif official:
+            # NL/BE ignorent parfois le cookie de destination : Amazon EU livre en général en France.
+            in_stock = True
+            note = "Vérifiez la livraison en France"
+        else:
+            # Marketplace sans destination FR confirmée : trop risqué (livraison locale).
+            in_stock = False
+    else:
+        in_stock = False
+    if unqualified and not cart:
+        in_stock = False
+    return [dict(key="default", in_stock=in_stock, price=price,
+                 seller=seller or ("Amazon ?" if in_stock else None), note=note)]
 
 def parse_playstation(r, cap):
     t = r.text
@@ -440,33 +543,59 @@ ACCESSORY_RE = re.compile(
     r"lecteur (sony|détachable|detachable|amovible)|"
     r"manette only|pack manette(?!.*console)|"
     r"reconditionn|d'occasion|\boccasion\b|portable|portal|"
-    r"triple pack|mettre?z? votre console",
+    r"triple pack|mettre?z? votre console|"
+    r"ständer|staender|standfu(?:ss|ß)|wandhalter|halterung|kühler|kuehler|lüfter|luefter|"
+    r"ladestation(?!.*konsole)|tasche|rucksack|disc-laufwerk|laufwerk für|"
+    r"\bfunda\b|soporte vertical|base de carga|cargador (?!.*consola)|"
+    r"supporto verticale|\bcustodia\b|ventilatore|"
+    r"\bhouder\b|oplaadstation(?!.*console)|\bstandaard\b|"
+    r"\bcase\b|\bbracket\b|cooling fan|\bfan\b|wandmontage",
     re.I,
 )
 
 # Un pack/console doit clairement désigner la machine, pas un accessoire « pour PS5 ».
 CONSOLE_TITLE_RE = re.compile(
-    r"^(pack console|pack playstation|pack ps5|"
+    r"^(pack console|pack playstation|pack ps5|pacchetto( console| ps5| playstation)?|"
     r"console (sony |playstation )?ps5|"
     r"console playstation 5|"
     r"console sony play.?station 5|"
+    r"consola (est[aá]ndar |slim |playstation|ps5|standar )|"
     r"sony console play.?station 5|"
     r"sony (interactive entertainment )?play.?station 5|"
-    r"playstation 5 (slim|édition|edition|standard|digitale?|numérique))",
+    r"sony ps5(\s|$)|"
+    r"ps5([\s/]|$)|"
+    r"playstation 5([\s\-]|$))",
     re.I,
 )
 
+def normalize_product_title(text):
+    t = (text or "").replace("®", "").replace("™", "")
+    t = re.sub(r"play\s*station\s*5", "playstation 5", t, flags=re.I)
+    t = re.sub(r"playstation5", "playstation 5", t, flags=re.I)
+    t = re.sub(r"playstation\s+consola\s+5", "playstation 5", t, flags=re.I)
+    t = re.sub(r"playstation\s+ps5", "playstation 5", t, flags=re.I)
+    t = re.sub(r"^playstation\s+sony\s+", "playstation 5 ", t, flags=re.I)
+    t = re.sub(r"\s+", " ", t).strip()
+    # « Sony, Pack Console… » mais pas « Sony PS5 … »
+    t = re.sub(r"^sony,\s+", "", t, flags=re.I)
+    return t
+
 def looks_like_console_or_pack(text):
     """Titre d'une fiche console PS5 neuve ou pack *incluant* la console."""
-    t = re.sub(r"\s+", " ", (text or "").strip())
+    raw = re.sub(r"\s+", " ", (text or "").strip())
+    t = normalize_product_title(raw)
     if not re.search(r"ps5|playstation\s*5", t, re.I):
         return False
-    if ACCESSORY_RE.search(t):
+    if ACCESSORY_RE.search(t) or ACCESSORY_RE.search(raw):
         return False
     if not CONSOLE_TITLE_RE.match(t):
         return False
-    # « Pack PS5 housse/coque » déjà exclu ; un pack doit mentionner la console
-    # (Pack console / Pack PS5 / Pack PlayStation) ou commencer par Console.
+    # Evite « PlayStation 5 - manette DualSense » / accessoires au nom commençant par PS5 Slim …
+    if not re.search(
+            r"\b(konsole|console|consola|bundle|pack|pacchetto|chassis|édition|edition|"
+            r"standardkonsole)\b|\b1\s*tb\b|\b825\b|digital[- ]edition",
+            t, re.I):
+        return False
     return True
 
 def price_looks_like_console(price, bundle=False):
@@ -486,12 +615,14 @@ def is_bundle_name(text):
         return True
     if re.search(r"2(\s*e|\s*ème)?\s*manette|2 manettes|deuxi[eè]me manette|station de (re)?charge", t):
         return True
+    if re.search(r"2x\s*dualsense|2\s*dualsense|2 mandos|2 controller|inkl\.?\s*2x|\+\s*2\b", t):
+        return True
     if re.search(r"astro bot|fortnite|fc\s*26|ea sports fc|ghost of y|wolverine|black ops", t):
         return True
     return False
 
 _INCLUDES = [
-    (r"2(\s*e|\s*ème)?\s*manette|2 manettes|deuxi[eè]me manette|2nd manette", "2e manette DualSense"),
+    (r"2(\s*e|\s*ème)?\s*manette|2 manettes|deuxi[eè]me manette|2nd manette|2x\s*dualsense|2 mandos|2 controller", "2e manette DualSense"),
     (r"station de (re)?charge|station de rechargement", "station de charge"),
     (r"astro bot", "jeu Astro Bot"),
     (r"fortnite flowering", "contenu Fortnite Flowering Chaos"),
@@ -686,6 +817,47 @@ def electrodepot_discover(r, known_urls):
     return _generic_discover(r, known_urls, "Electro Dépôt", "electrodepot", "https://www.electrodepot.fr",
                              lambda h: h.startswith("https://www.electrodepot.fr/") and "/catalogsearch" not in h)
 
+def amazon_discover(r, known_urls):
+    """Recherche Amazon EUR : fiches console/packs, hors Pro et accessoires."""
+    host = _amazon_host(getattr(r, "url", "") or "")
+    meta = AMAZON_HOSTS.get(host)
+    if not meta:
+        return {}
+    site, base = meta
+    known_asins = set()
+    for u in known_urls:
+        if host in (u or "") or base.split("//")[1] in (u or ""):
+            m = re.search(r"/dp/([A-Z0-9]{10})", u or "")
+            if m:
+                known_asins.add(m.group(1))
+    found = {}
+    html = r.text or ""
+    items = list(re.finditer(r'role="listitem" data-asin="([A-Z0-9]{10})"', html))
+    if not items:
+        items = list(re.finditer(r'data-component-type="s-search-result"[^>]*data-asin="([A-Z0-9]{10})"|data-asin="([A-Z0-9]{10})"[^>]*data-component-type="s-search-result"', html))
+    for i, m in enumerate(items):
+        asin = next(g for g in m.groups() if g)
+        if asin in known_asins:
+            continue
+        end = items[i + 1].start() if i + 1 < len(items) else min(len(html), m.end() + 12000)
+        chunk = html[m.end():end]
+        h2 = re.search(r"<h2[^>]*>([\s\S]*?)</h2>", chunk)
+        title = re.sub(r"<[^>]+>", " ", h2.group(1) if h2 else "")
+        title = re.sub(r"\s+", " ", title).strip()
+        if not looks_like_console_or_pack(title):
+            continue
+        model = classify_model(title)
+        if not model:
+            continue
+        href = f"{base}/dp/{asin}"
+        if href in known_urls:
+            continue
+        bundle = is_bundle_name(title)
+        found[href] = dict(site=site, model=model, kind="amazon", url=href, bundle=bundle,
+                           includes=infer_includes(title) if bundle else "", name=title[:90])
+        known_asins.add(asin)
+    return found
+
 DISCOVERERS = {
     "boulanger_list": ("boulanger", boulanger_discover),
     "playstation_list": ("playstation", playstation_discover),
@@ -697,4 +869,5 @@ DISCOVERERS = {
     "cdiscount_list": ("cdiscount", cdiscount_discover),
     "electrodepot_list": ("electrodepot", electrodepot_discover),
     "joybuy_list": ("joybuy", joybuy_discover),
+    "amazon_list": ("amazon", amazon_discover),
 }
