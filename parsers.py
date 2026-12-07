@@ -49,7 +49,7 @@ def _call_timeout(fn, seconds, label="requête"):
         raise box["e"]
     return box.get("r")
 
-def fetch(url, kind="default", timeout=None):
+def fetch(url, kind="default", timeout=None, tries=None):
     req_t, pw_t, pw_budget = _cfg_timeouts()
     if timeout is None:
         timeout = req_t
@@ -69,6 +69,8 @@ def fetch(url, kind="default", timeout=None):
     imps = list(IMPS.get(kind, IMPS["default"]))
     if kind in ("fnac", "darty"):
         random.shuffle(imps)
+    if tries:
+        imps = imps[:tries]
     last = None
     for imp in imps:
         try:
@@ -83,6 +85,11 @@ def fetch(url, kind="default", timeout=None):
             last = str(e) if isinstance(e, FetchError) else type(e).__name__
             continue
         if r.status_code == 200 and len(r.text) > 5000:
+            if kind == "playstation" and "ld+json" not in (r.text or ""):
+                # PlayStation Direct renvoie parfois une page allégée sans données produit : on réessaie.
+                last = "page PlayStation sans JSON-LD (réessai)"
+                time.sleep(1)
+                continue
             if kind.startswith("joybuy") and joybuy_blocked(r):
                 last = "challenge anti-bot Joybuy (risk)"
                 time.sleep(1)
@@ -334,23 +341,47 @@ def parse_fnac(r, cap):
     return [dict(key="default", in_stock=avail(o.get("availability")) == "InStock" and "New" in avail(o.get("itemCondition") or "NewCondition"),
                  price=price_from(o.get("price")), seller=(o.get("seller") or {}).get("name"))]
 
+def _darty_microdata(s):
+    """Bloc <div itemprop="offers"> de la buybox Darty : (disponibilité, prix, vendeur) ou None."""
+    box = s.select_one('.product-price[itemprop="offers"]') or s.select_one('[itemtype$="schema.org/Offer"][itemprop="offers"]')
+    if not box:
+        return None
+    def meta(name):
+        e = box.find(attrs={"itemprop": name})
+        if not e:
+            return None
+        return (e.get("content") or e.get("href") or e.get_text(strip=True) or "").strip() or None
+    cond = avail(meta("itemCondition") or "NewCondition")
+    return dict(avail=avail(meta("availability")), price=price_from(meta("price")),
+                seller=meta("seller"), cond=cond)
+
 def parse_darty(r, cap):
     s = BeautifulSoup(r.text, "html.parser")
     if not s.find(string=re.compile("Darty")) :
         raise ValueError("page Darty inattendue")
+    md = _darty_microdata(s)  # lu avant de retirer les <script>/<style>
+    cart = bool(s.select_one("[data-add-basket-item]"))
     for x in s(["script", "style"]):
         x.decompose()
     t = re.sub(r"\s+", " ", s.get_text(" ", strip=True))
-    cart = bool(s.select_one("[data-add-basket-item]"))
-    m = re.search(r"([\d \u202f\u00a0]+(?:,\d{2})?)\s*€\s*État\s*Neuf\s*Vendu et expédié par\s*(.+?)\s+(?:\d[.,]\d+|Vendeur|Pays)", t)
-    price = price_from(m.group(1)) if m else None
-    seller = m.group(2).strip() if m else None
-    if not m:
+    price = seller = None
+    if md:
+        price, seller = md["price"], md["seller"]
+        if seller and seller.upper() == "DARTY":
+            seller = "Darty"
+        if md["avail"] in ("OutOfStock", "SoldOut", "Discontinued", "PreOrder", "BackOrder") or "Used" in md["cond"] or "Refurbished" in md["cond"]:
+            return [dict(key="default", in_stock=False, price=price, seller=seller)]
+    if price is None:
+        m = re.search(r"([\d \u202f\u00a0]+(?:,\d{2})?)\s*€\s*État\s*Neuf\s*Vendu et expédié par\s*(.+?)\s+(?:\d[.,]\d+|Vendeur|Pays)", t)
+        if m:
+            price = price_from(m.group(1))
+            seller = seller or m.group(2).strip()
+    if seller is None:
         m2 = re.search(r"Vendu et expédié par\s*(Darty)\b", t)
         seller = "Darty" if m2 else None
-    if cart and price is None and seller is None:
-        raise ValueError("bouton panier sans prix/vendeur lisibles")
-    return [dict(key="default", in_stock=cart, price=price, seller=seller)]
+    # Bouton panier mais prix/vendeur illisibles : on NE jette PAS, on alerte avec « prix non lu ».
+    note = "Bouton panier présent mais prix illisible sur la page" if (cart and price is None) else None
+    return [dict(key="default", in_stock=cart, price=price, seller=seller or "Darty ?", note=note)]
 
 def parse_ldlc(r, cap):
     s = BeautifulSoup(r.text, "html.parser")

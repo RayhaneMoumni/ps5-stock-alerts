@@ -10,7 +10,7 @@
   "confirm_delay_s": 15,
   "realert_cooldown_s": 1800,
   "request_timeout_s": 20,
-  "playwright_timeout_s": 35,
-  "playwright_site_budget_s": 50,
-  "cycle_timeout_s": 600
+  "playwright_timeout_s": 25,
+  "playwright_site_budget_s": 40,
+  "cycle_timeout_s": 420
 }
