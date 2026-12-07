@@ -48,7 +48,7 @@ def scrub(s):
 
 def eur(p):
     if p is None:
-        return "prix non lu"
+        return "prix non lu, vérifiez"
     return f"{p:,.2f}".replace(",", " ").replace(".", ",") + " €"
 
 
@@ -130,7 +130,9 @@ def qualifies(t, o):
         return False  # retrait Drive Carrefour : stock selon le magasin, pas fiable
     cap = cap_for(t)
     if o["price"] is None:
-        return (o.get("seller") or "").lower().startswith(("amazon", "playstation direct"))
+        # En stock (bouton panier / JSON-LD InStock) mais prix illisible : on alerte quand même
+        # (« prix non lu, vérifiez ») plutôt que de rater un restock.
+        return True
     if not parsers.price_looks_like_console(o["price"], t.get("bundle")):
         return False
     return cap is not None and o["price"] <= cap
@@ -259,102 +261,157 @@ def consider(st, t, state_key, o, now):
     rec["status"] = "out"
 
 
-def evaluate(t):
+def heartbeat(phase=""):
+    """Pas de watchdog sur GitHub Actions : no-op (gardé pour partager le code avec le moniteur local)."""
+    return None
+
+
+# --- Priorité des sources -------------------------------------------------------------
+# Niveau 0 : grandes enseignes françaises fiables -> vérifiées en premier et À CHAQUE cycle.
+# Niveau 1 : Cdiscount (navigateur lent) et Amazon.fr -> budget de temps plafonné.
+# Niveau 2 : sources capricieuses (SSL / anti-bot). Niveau 3 : Amazon Europe.
+TIER_BY_SITE = {
+    "Darty": 0, "Fnac": 0, "PlayStation Direct": 0, "Boulanger": 0, "Carrefour": 0,
+    "Cdiscount": 1, "Amazon.fr": 1,
+    "LDLC": 2, "Rue du Commerce": 2, "Electro Dépôt": 2, "Joybuy": 2,
+}
+SITE_BUDGET_S = {0: 240, 1: 90, 2: 40, 3: 30}       # temps max par site et par cycle (hors listes)
+SITE_MAX_CONSEC_ERR = {0: 5, 1: 3, 2: 2, 3: 2}        # erreurs d'affilée avant d'abandonner le site pour ce cycle
+BACKOFF_S = {1: 900, 2: 3600, 3: 3600}                # page en échec persistant (>=5 cycles) : un essai par 15 min / 1 h
+FETCH_TRIES = {0: None, 1: None, 2: 2, 3: 1}          # nb d'imitations navigateur essayées (None = toutes)
+FETCH_TIMEOUT = {0: None, 1: None, 2: 15, 3: 12}
+
+def tier_of(t):
+    return TIER_BY_SITE.get(t["site"], 3)
+
+def evaluate(t, tries=None, timeout=None):
     """-> liste d'offres brutes (peut lever)"""
-    r = fetch(t["url"], t["kind"])
+    tier = tier_of(t)
+    r = fetch(t["url"], t["kind"], timeout=timeout if timeout is not None else FETCH_TIMEOUT[tier],
+              tries=tries if tries is not None else FETCH_TRIES[tier])
     return PARSERS[t["kind"]](r, CFG["price_caps"].get(t["model"]))
 
+def static_targets():
+    return [t for t in TARGETS if not t["kind"].endswith("_list")]
 
-def expand_targets(st, deadline):
+def discovered_targets(st):
     out = []
-    already = {x["url"].split("?")[0] for x in TARGETS if not x["kind"].endswith("_list")}
-    for t in TARGETS:
-        if not t["kind"].endswith("_list"):
-            out.append(t)
-            continue
-        if time.time() >= deadline:
-            log.warning("Listes interrompues (plafond de passe), %s non parcourue", t["site"])
-            log.info("BILAN_LISTE_SKIP %s", t["site"])
-            continue
-        disc_kind, fn = parsers.DISCOVERERS[t["kind"]]
-        try:
-            r = fetch(t["url"], disc_kind)
-            found = fn(r, already)
-            log.info("BILAN_LISTE_OK %s (%d nouvelle(s))", t["site"], len(found))
-            for url, d in found.items():
-                if d["model"] not in MODELS:
-                    continue
-                if url not in st.setdefault("discovered", {}):
-                    log.info("Nouvelle fiche découverte chez %s : %s (%s)", d["site"], d.get("name"), url)
-                st["discovered"][url] = d
-                already.add(url)
-        except Exception as e:
-            log.warning("Liste %s : %s", t["site"], scrub(e))
-            log.info("BILAN_LISTE_ERR %s | %s", t["site"], scrub(e))
     for key, d in list(st.get("discovered", {}).items()):
         if not isinstance(d, dict):
             continue
         if "url" not in d:
             # ancien format {name, model} (réf Boulanger)
-            d = dict(
-                site="Boulanger", model=d.get("model"), kind="boulanger",
-                url=f"https://www.boulanger.com/ref/{key}", name=d.get("name", ""),
-                bundle=False, includes="",
-            )
+            d = dict(site="Boulanger", model=d.get("model"), kind="boulanger",
+                     url=f"https://www.boulanger.com/ref/{key}", name=d.get("name", ""),
+                     bundle=False, includes="")
             st["discovered"][key] = d
         if d.get("model") not in MODELS:
             continue
         out.append(d)
     return out
 
+def all_page_targets(st):
+    seen, out = set(), []
+    for t in static_targets() + discovered_targets(st):
+        if t["url"] in seen:
+            continue
+        seen.add(t["url"])
+        out.append(t)
+    return out
+
+def discover_lists(st, tier, deadline=None):
+    """Parcourt les pages de liste des sites du niveau donné et enregistre les nouvelles fiches."""
+    already = {x["url"].split("?")[0] for x in TARGETS if not x["kind"].endswith("_list")}
+    already |= {k.split("?")[0] for k in st.get("discovered", {})}
+    for t in TARGETS:
+        if not t["kind"].endswith("_list") or tier_of(t) != tier:
+            continue
+        if deadline is not None and time.time() >= deadline:
+            log.warning("Listes interrompues (plafond de cycle), %s non parcouru", t["site"])
+            continue
+        lk = "liste|" + t["url"]
+        n = st["errors"].get(lk, 0)
+        if tier >= 1 and n >= 5 and time.time() - st.setdefault("checked", {}).get(lk, 0) < BACKOFF_S.get(tier, 3600):
+            continue
+        log.info("BILAN_LISTE_START %s", t["site"])
+        st.setdefault("checked", {})[lk] = time.time()
+        disc_kind, fn = parsers.DISCOVERERS[t["kind"]]
+        try:
+            r = fetch(t["url"], disc_kind, timeout=FETCH_TIMEOUT[tier], tries=FETCH_TRIES[tier])
+            found = fn(r, already)
+            st["errors"][lk] = 0
+            for url, d in found.items():
+                if d["model"] not in MODELS:
+                    continue
+                if url not in st.setdefault("discovered", {}):
+                    log.info("Nouvelle fiche découverte chez %s: %s (%s)", d["site"], d.get("name"), url)
+                st["discovered"][url] = d
+                already.add(url)
+        except Exception as e:
+            st["errors"][lk] = n + 1
+            log.warning("Liste %s: %s (x%d)", t["site"], scrub(e), n + 1)
 
 def run_cycle(st):
     started = time.time()
     budget = min(int(CFG.get("cycle_timeout_s", HARD_CAP_S)), HARD_CAP_S)
     deadline = started + budget
-    targets = expand_targets(st, deadline)
-    random.shuffle(targets)
-    ok, bad = 0, 0
-    skipped = []
-    log.info("Passe : %d fiche(s), plafond %d s", len(targets), budget)
-    for idx, t in enumerate(targets):
-        if time.time() >= deadline:
-            skipped = targets[idx:]
-            log.warning(
-                "Passe interrompue : plafond de %d s atteint, %d fiche(s) reportée(s) au passage suivant (%s)",
-                budget,
-                len(skipped),
-                ", ".join(sorted({x["site"] for x in skipped})),
-            )
-            for s in skipped:
-                log.info("BILAN_SKIP %s | %s | %s", s["site"], s.get("model"), s.get("name") or s["url"])
-            break
+    st.setdefault("checked", {})
+    stats = dict(ok=0, bad=0, skipped=0)
+    done = set()
+    site_spent, site_consec, site_dead = {}, {}, set()
+    log.info("Passe : plafond %d s, niveaux 0 (Darty/Fnac/PlayStation Direct/Boulanger/Carrefour) puis 1, 2, 3", budget)
+
+    def process(t):
+        tier = tier_of(t)
+        site = t["site"]
         tid = target_id(t)
         label = item_label(t) if t.get("model") in MODELS else t.get("model") or ""
+        done.add(tid)
+        if site in site_dead:
+            stats["skipped"] += 1
+            return
+        if site_spent.get(site, 0) >= SITE_BUDGET_S[tier]:
+            stats["skipped"] += 1
+            site_dead.add(site)
+            log.warning("Budget de temps %s atteint (%d s) : reste du site reporté au passage suivant", site, SITE_BUDGET_S[tier])
+            return
+        n_prev = st["errors"].get(tid, 0)
+        if tier >= 1 and n_prev >= 5 and time.time() - st["checked"].get(tid, 0) < BACKOFF_S[tier]:
+            stats["skipped"] += 1
+            return
+        t0 = time.time()
+        st["checked"][tid] = t0
         try:
             offers = evaluate(t)
             st["errors"][tid] = 0
-            ok += 1
+            stats["ok"] += 1
+            site_consec[site] = 0
             detail = ", ".join(
                 f"{'en stock' if o['in_stock'] else 'hors stock'} {eur(o['price'])}"
                 + (f" ({o.get('seller')})" if o.get("seller") else "")
                 for o in offers
             )
-            log.info("OK %s %s : %s", t["site"], label, detail or "aucune offre")
-            log.info("BILAN_OK %s | %s | %s", t["site"], t.get("model"), detail or "aucune offre")
+            log.info("OK %s %s : %s", site, label, detail or "aucune offre")
+            log.info("BILAN_OK %s | %s | %s", site, t.get("model"), detail or "aucune offre")
         except Exception as e:
-            bad += 1
-            n = st["errors"].get(tid, 0) + 1
+            stats["bad"] += 1
+            n = n_prev + 1
             st["errors"][tid] = n
-            log.warning("ERREUR %s %s : %s (x%d)", t["site"], t.get("model"), scrub(e), n)
-            log.info("BILAN_ERR %s | %s | %s", t["site"], t.get("model"), scrub(e))
+            site_consec[site] = site_consec.get(site, 0) + 1
+            site_spent[site] = site_spent.get(site, 0) + (time.time() - t0)
+            log.warning("ERREUR %s %s : %s (x%d)", site, t.get("model"), scrub(e), n)
+            log.info("BILAN_ERR %s | %s | %s", site, t.get("model"), scrub(e))
             if n == 40:
                 tg_send(
-                    f"⚠️ Je n'arrive plus à lire {html.escape(t['site'])} ({html.escape(label)}) "
+                    f"⚠️ Je n'arrive plus à lire {html.escape(site)} ({html.escape(label)}) "
                     "depuis un moment. Je continue sur les autres sites."
                 )
-            time.sleep(random.uniform(1, 3))
-            continue
+            if site_consec[site] >= SITE_MAX_CONSEC_ERR[tier]:
+                site_dead.add(site)
+                log.warning("%s : %d erreurs d'affilée, site abandonné pour cette passe", site, site_consec[site])
+            time.sleep(random.uniform(0.3, 1.0))
+            return
+        site_spent[site] = site_spent.get(site, 0) + (time.time() - t0)
         now = time.time()
         cur = {}
         for o in offers:
@@ -363,17 +420,58 @@ def run_cycle(st):
         for k in [k for k in st["offers"] if k.startswith(tid + "|") and k not in cur]:
             cur[k] = dict(key=k, in_stock=False, price=None, seller=st["offers"][k].get("seller"))
         for k, o in cur.items():
+            rec = st["offers"].get(k)
+            if qualifies(t, o) and rec is not None and rec.get("status") != "in" and not rec.get("pending_since"):
+                # Confirmation DANS la même passe (une passe GitHub peut être suivie d'un trou de plusieurs minutes,
+                # voire d'heures : on n'attend plus la passe suivante pour alerter).
+                time.sleep(CFG["confirm_delay_s"])
+                try:
+                    again = {f"{tid}|{x['key']}": x for x in evaluate(t)}.get(k)
+                except Exception as e:
+                    again = None
+                    log.warning("Confirmation impossible %s : %s", k, scrub(e))
+                if again is not None:
+                    if not qualifies(t, again):
+                        log.info("Faux positif écarté : %s", k)
+                        continue
+                    rec["pending_since"] = time.time() - CFG["confirm_delay_s"] - 1
+                    o = again
+                    now = time.time()
             consider(st, t, k, o, now)
-        time.sleep(random.uniform(1.5, 4))
+        time.sleep(random.uniform(0.4, 1.2) if tier == 0 else random.uniform(0.8, 2.0))
+
+    def run_tier(tier):
+        pages = [t for t in all_page_targets(st) if tier_of(t) == tier and target_id(t) not in done]
+        if tier == 0:
+            random.shuffle(pages)
+            pages.sort(key=lambda t: 1 if t.get("bundle") else 0)  # consoles seules d'abord, puis packs
+        else:
+            pages.sort(key=lambda t: st["checked"].get(target_id(t), 0))  # rotation : les plus anciennes d'abord
+        for t in pages:
+            if tier > 0 and time.time() >= deadline:
+                stats["skipped"] += 1
+                log.info("BILAN_SKIP %s | %s | %s", t["site"], t.get("model"), t.get("name") or t["url"])
+                continue
+            process(t)
+
+    for tier in (0, 1, 2, 3):
+        if tier > 0 and time.time() >= deadline:
+            break
+        run_tier(tier)
+        if tier > 0 and time.time() >= deadline:
+            break
+        discover_lists(st, tier, deadline if tier > 0 else None)
+        run_tier(tier)  # fiches nouvellement découvertes
+    ok, bad = stats["ok"], stats["bad"]
     st["last_cycle"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     st["last_ok"] = ok
     st["last_bad"] = bad
-    st["last_skipped"] = len(skipped)
+    st["last_skipped"] = stats["skipped"]
     save_state(st)
     n_in = sum(1 for r in st["offers"].values() if isinstance(r, dict) and r.get("status") == "in")
     log.info(
         "Passe terminée : %d pages OK, %d erreurs, %d offres en stock, %d fiche(s) reportée(s), durée %.0f s",
-        ok, bad, n_in, len(skipped), time.time() - started,
+        ok, bad, n_in, stats["skipped"], time.time() - started,
     )
     return ok, bad
 
