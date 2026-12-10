@@ -1,9 +1,6 @@
 name: Surveillance PS5
 
 on:
-  schedule:
-    # Toutes les 5 minutes. GitHub peut retarder le déclenchement de quelques minutes.
-    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 # Une passe à la fois. La suivante attend ; une passe en cours n'est jamais annulée.
